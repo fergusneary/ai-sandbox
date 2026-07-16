@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "description": "Figma Integration web app for the CKO AI Sandbox — pull, preview and extract styles, components and metadata from Figma. Also exposes an MCP endpoint for Claude Code.",
+  "description": "Figma + Google Drive integration web app for the CKO AI Sandbox — pull, preview and extract design data from Figma; list and explore files in Google Drive. Also exposes MCP tools for Claude Code.",
   "main": "server.mjs",
   "engines": {
     "node": ">=20"

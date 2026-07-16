@@ -11,6 +11,7 @@ platform's reference `mcp-container`.
 
 ## Features
 
+### Figma Integration
 - **Connect & validate** — verify a Figma personal access token (`figd_…`) or
   OAuth bearer against `GET /v1/me`.
 - **File overview** — name, version, last-modified, editor type, your role, and
@@ -24,6 +25,15 @@ platform's reference `mcp-container`.
 
 The Figma token is used only to proxy the request server-side; it is never
 persisted or logged.
+
+### Google Drive Integration
+- **OAuth 2.0 authentication** — users sign in with their Google account.
+- **Two sections** — view "My Drive" and "Shared with me" files separately.
+- **File metadata** — name, type (Doc, Sheet, Slides, etc.), size, last modified.
+- **Direct links** — open files in Google Drive with a click.
+
+Access tokens are stored client-side during the session and never persisted on
+the server.
 
 ## Architecture
 
@@ -44,9 +54,12 @@ bearer tokens in Path B; it is loaded lazily.
 |---|---|---|
 | `GET` | `/` | Web UI — returns **HTTP 200** (ALB health check). |
 | `GET` | `/healthz` | JSON liveness probe. |
-| `POST` | `/api/validate` | Validate a token → Figma user. |
-| `POST` | `/api/file` | File overview + styles + components. |
-| `POST` | `/api/preview` | Render PNG previews for node ids. |
+| `POST` | `/api/validate` | Validate a Figma token → user. |
+| `POST` | `/api/file` | Figma file overview + styles + components. |
+| `POST` | `/api/preview` | Render PNG previews for Figma node ids. |
+| `POST` | `/api/google-drive/auth` | Start Google Drive OAuth flow. |
+| `GET` | `/auth/google/callback` | Google OAuth redirect handler. |
+| `POST` | `/api/google-drive/files` | List Google Drive files (My Drive + Shared). |
 | `GET` | `/.well-known/oauth-protected-resource` | RFC 9728 MCP discovery. |
 | `POST` | `/mcp` | MCP JSON-RPC (`initialize`, `tools/list`, `tools/call`). |
 
@@ -62,10 +75,24 @@ npm start          # listens on http://localhost:3000
 | Var | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | Listen port. |
+| `BASE_URL` | `http://localhost:3000` | Base URL for OAuth callback redirect. Set to your sandbox URL in production. |
+| `GOOGLE_CLIENT_ID` | _(empty)_ | Google OAuth 2.0 Client ID. Required to enable Google Drive tab. |
+| `GOOGLE_CLIENT_SECRET` | _(empty)_ | Google OAuth 2.0 Client Secret. Required to enable Google Drive tab. |
 | `FIGMA_TOKEN` | _(empty)_ | Optional service token for MCP tool calls (callers may also pass `token`). |
 | `OKTA_ISSUER_URL` | dev issuer | Okta authorization server for MCP bearer verification. |
 | `OKTA_AUDIENCE` | `api://default` | Expected `aud` on MCP access tokens. |
 | `ALLOWED_USERS` | _(empty)_ | Comma-separated email allowlist for MCP. |
+
+### Setting up Google OAuth
+
+To enable the Google Drive tab, you'll need to:
+
+1. Create a **Google Cloud Console project** (https://console.cloud.google.com)
+2. Enable the **Google Drive API**
+3. Create an **OAuth 2.0 credential** (Web application type)
+4. Add authorized redirect URI: `{BASE_URL}/auth/google/callback`
+5. Copy the **Client ID** and **Client Secret**
+6. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` env vars on the container
 
 ## Sandbox packaging
 

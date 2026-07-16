@@ -293,6 +293,19 @@ body {
   color: var(--faint); font-size: 12px;
 }
 
+/* ── Main tabs (Figma vs Google Drive) ──────────────────────────────────── */
+.main-tabs {
+  display: flex; gap: 6px; margin-bottom: 24px;
+}
+.main-tab {
+  appearance: none; border: none; background: transparent; cursor: pointer;
+  color: var(--muted); font: inherit; font-weight: 600; font-size: 15px;
+  padding: 10px 18px; border-radius: 12px; position: relative;
+  transition: color 0.2s, background 0.2s;
+}
+.main-tab:hover { color: var(--text); background: var(--surface-2); }
+.main-tab.is-active { color: var(--text); background: var(--surface); border: 1px solid var(--border-lit); }
+
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
   .grid { grid-template-columns: 1fr; }

@@ -1,23 +1,39 @@
-// ── Figma Integration — frontend ──────────────────────────────────────────────
+// ── Figma Integration + Google Drive — frontend ────────────────────────────────
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const els = {
+  // Main tabs
+  mainTabs: $$(".main-tab"),
+  figmaSection: $("#figma-section"),
+  googleDriveSection: $("#google-drive-section"),
+  placeholder: $("#placeholder"),
+
+  // Figma elements
+  figmaCard: $("#figma-connect-card"),
   form: $("#connect-form"),
   token: $("#token"),
   fileKey: $("#fileKey"),
   fetchBtn: $("#fetch-btn"),
   validateBtn: $("#validate-btn"),
   connStatus: $("#conn-status"),
-  results: $("#results"),
-  placeholder: $("#placeholder"),
   thumb: $("#thumb"),
   meta: $("#meta"),
   stats: $("#stats"),
+
+  // Google Drive elements
+  gdStatus: $("#gd-status"),
+  googleConnectBtn: $("#google-connect-btn"),
+  googleFilesDisplay: $("#google-files-display"),
+  myDriveList: $("#my-drive-list"),
+  sharedWithMeList: $("#shared-with-me-list"),
+
+  // Global
   toast: $("#toast"),
 };
 
-let lastData = null; // cached response for "Copy JSON"
+let lastData = null;
+let googleAccessToken = null;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function toast(msg, isError = false) {
@@ -33,12 +49,24 @@ function setStatus(state, text) {
   els.connStatus.textContent = text;
 }
 
+function setGoogleStatus(state, text) {
+  els.gdStatus.className = `pill pill--${state}`;
+  els.gdStatus.textContent = text;
+}
+
 function setLoading(btn, on) {
   btn.disabled = on;
   btn.classList.toggle("is-loading", on);
 }
 
-// The file key may be pasted as a full Figma URL — extract it.
+function showTab(tabName) {
+  els.mainTabs.forEach((t) => t.classList.toggle("is-active", t.dataset.mainTab === tabName));
+  els.figmaSection.hidden = tabName !== "figma";
+  els.googleDriveSection.hidden = tabName !== "google-drive";
+  els.placeholder.hidden = tabName !== "figma";
+  els.figmaCard.hidden = tabName !== "figma";
+}
+
 function normaliseFileKey(raw) {
   const v = raw.trim();
   const m = v.match(/figma\.com\/(?:file|design)\/([a-zA-Z0-9]+)/);
@@ -72,7 +100,19 @@ function relTime(iso) {
   return "just now";
 }
 
-// ── Actions ──────────────────────────────────────────────────────────────────
+function mimeTypeLabel(mime) {
+  if (!mime) return "File";
+  if (mime.includes("folder")) return "Folder";
+  if (mime.includes("document")) return "Doc";
+  if (mime.includes("spreadsheet")) return "Sheet";
+  if (mime.includes("presentation")) return "Slides";
+  if (mime.includes("audio")) return "Audio";
+  if (mime.includes("video")) return "Video";
+  if (mime.includes("image")) return "Image";
+  return "File";
+}
+
+// ── Figma Actions ──────────────────────────────────────────────────────────
 async function validateToken() {
   const token = els.token.value.trim();
   if (!token) return toast("Enter a Figma access token first.", true);
@@ -100,11 +140,10 @@ async function pullData(evt) {
   try {
     const data = await api("/api/file", { token, fileKey });
     lastData = data;
-    render(data);
+    renderFigmaResults(data);
     setStatus("ok", "Connected");
     toast("Design data loaded.");
 
-    // Lazily load a live preview of the first page (best-effort).
     const firstPage = data.overview?.pages?.[0];
     if (!data.overview?.thumbnailUrl && firstPage) loadPreview(token, fileKey, firstPage.id);
   } catch (err) {
@@ -120,21 +159,73 @@ async function loadPreview(token, fileKey, nodeId) {
     const { images } = await api("/api/preview", { token, fileKey, ids: [nodeId], scale: 2 });
     const url = images?.[nodeId];
     if (url) els.thumb.innerHTML = `<img src="${esc(url)}" alt="File preview" loading="lazy" />`;
-  } catch { /* preview is best-effort */ }
+  } catch {}
+}
+
+// ── Google Drive Actions ───────────────────────────────────────────────────
+async function startGoogleAuth() {
+  setLoading(els.googleConnectBtn, true);
+  try {
+    const { authUrl } = await api("/api/google-drive/auth", {});
+    if (!authUrl) throw new Error("No auth URL returned.");
+
+    // Open the auth window and poll for the callback
+    const popup = window.open(authUrl, "google_auth", "width=600,height=700");
+    if (!popup) return toast("Please enable popups to authenticate.", true);
+
+    // Poll for the callback every 500ms
+    const pollInterval = setInterval(async () => {
+      if (popup.closed) {
+        clearInterval(pollInterval);
+        setLoading(els.googleConnectBtn, false);
+        return;
+      }
+    }, 500);
+
+    // Listen for the token message from the callback
+    window.addEventListener("message", (evt) => {
+      if (evt.origin !== window.location.origin) return;
+      if (evt.data.type === "google-auth-token") {
+        clearInterval(pollInterval);
+        googleAccessToken = evt.data.token;
+        popup.close();
+        setGoogleStatus("ok", "Connected to Google Drive");
+        toast("Google Drive connected!");
+        els.googleFilesDisplay.hidden = false;
+        els.googleConnectBtn.parentElement.style.display = "none";
+        loadGoogleDriveFiles();
+        setLoading(els.googleConnectBtn, false);
+      }
+    });
+  } catch (err) {
+    setGoogleStatus("err", "Auth failed");
+    toast(err.message, true);
+    setLoading(els.googleConnectBtn, false);
+  }
+}
+
+async function loadGoogleDriveFiles() {
+  if (!googleAccessToken) return toast("No Google Drive access token.", true);
+  try {
+    const { myDrive, sharedWithMe } = await api("/api/google-drive/files", {
+      accessToken: googleAccessToken,
+    });
+    renderGoogleDriveFiles(myDrive, sharedWithMe);
+  } catch (err) {
+    toast(err.message, true);
+  }
 }
 
 // ── Rendering ──────────────────────────────────────────────────────────────
-function render(data) {
+function renderFigmaResults(data) {
   const { overview, styles, components } = data;
+  els.figmaSection.hidden = false;
   els.placeholder.hidden = true;
-  els.results.hidden = false;
 
-  // Thumbnail
   els.thumb.innerHTML = overview.thumbnailUrl
     ? `<img src="${esc(overview.thumbnailUrl)}" alt="File thumbnail" loading="lazy" />`
     : `<div class="thumb__ph">Loading preview…</div>`;
 
-  // Meta
   els.meta.innerHTML = [
     ["File name", esc(overview.name)],
     ["Last modified", `${esc(relTime(overview.lastModified))} <span style="color:var(--faint)">· ${esc(new Date(overview.lastModified).toLocaleString())}</span>`],
@@ -143,7 +234,6 @@ function render(data) {
     ["Your role", esc(overview.role || "—")],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
-  // Stats
   const styleCount = styles.total;
   const compCount = components.total;
   els.stats.innerHTML = [
@@ -155,12 +245,12 @@ function render(data) {
     <div class="stat"><div class="stat__num">${num}</div><div class="stat__label">${label}</div></div>
   `).join("");
 
-  renderPages(overview.pages);
-  renderStyles(styles);
-  renderComponents(components);
+  renderFigmaPages(overview.pages);
+  renderFigmaStyles(styles);
+  renderFigmaComponents(components);
 }
 
-function renderPages(pages) {
+function renderFigmaPages(pages) {
   const el = $("#panel-pages");
   if (!pages?.length) return (el.innerHTML = `<div class="empty">No pages found.</div>`);
   el.innerHTML = pages.map((p) => `
@@ -176,7 +266,7 @@ function renderPages(pages) {
 
 const STYLE_LABELS = { FILL: "Colors / Fills", TEXT: "Text", EFFECT: "Effects", GRID: "Layout grids" };
 
-function renderStyles(styles) {
+function renderFigmaStyles(styles) {
   const el = $("#panel-styles");
   const types = Object.keys(styles.byType);
   if (!types.length) return (el.innerHTML = `<div class="empty">No published styles in this file.</div>`);
@@ -195,7 +285,7 @@ function renderStyles(styles) {
   }).join("");
 }
 
-function renderComponents(components) {
+function renderFigmaComponents(components) {
   const el = $("#panel-components");
   if (!components.components.length) return (el.innerHTML = `<div class="empty">No published components in this file.</div>`);
   el.innerHTML = components.components.map((c) => `
@@ -209,10 +299,45 @@ function renderComponents(components) {
   `).join("");
 }
 
-// ── Wire up ──────────────────────────────────────────────────────────────────
-els.form.addEventListener("submit", pullData);
-els.validateBtn.addEventListener("click", validateToken);
+function renderGoogleDriveFiles(myDrive, sharedWithMe) {
+  els.myDriveList.innerHTML = myDrive?.length
+    ? myDrive.map((f) => `
+        <div class="row">
+          <span class="tag">${esc(mimeTypeLabel(f.type))}</span>
+          <div class="row__grow">
+            <div class="row__name"><a href="${esc(f.url)}" target="_blank" rel="noreferrer">${esc(f.name)}</a></div>
+            <div class="row__sub">${esc(f.size)} · ${esc(relTime(f.modified))}</div>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty">No files in My Drive.</div>`;
 
+  els.sharedWithMeList.innerHTML = sharedWithMe?.length
+    ? sharedWithMe.map((f) => `
+        <div class="row">
+          <span class="tag">${esc(mimeTypeLabel(f.type))}</span>
+          <div class="row__grow">
+            <div class="row__name"><a href="${esc(f.url)}" target="_blank" rel="noreferrer">${esc(f.name)}</a></div>
+            <div class="row__sub">${esc(f.size)} · ${esc(relTime(f.modified))}</div>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="empty">No files shared with you.</div>`;
+}
+
+// ── Event listeners ────────────────────────────────────────────────────────
+els.form?.addEventListener("submit", pullData);
+els.validateBtn?.addEventListener("click", validateToken);
+els.googleConnectBtn?.addEventListener("click", startGoogleAuth);
+
+// Main tab switching
+els.mainTabs.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    showTab(tab.dataset.mainTab);
+  });
+});
+
+// Reveal password toggle
 $$(".reveal").forEach((b) =>
   b.addEventListener("click", () => {
     const input = $(`#${b.dataset.target}`);
@@ -222,6 +347,7 @@ $$(".reveal").forEach((b) =>
   }),
 );
 
+// Inner tab switching (Figma pages/styles/components)
 $$(".tab").forEach((tab) =>
   tab.addEventListener("click", () => {
     $$(".tab").forEach((t) => t.classList.toggle("is-active", t === tab));
@@ -229,6 +355,7 @@ $$(".tab").forEach((tab) =>
   }),
 );
 
+// Copy JSON
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-copy]");
   if (!btn || !lastData) return;
@@ -237,4 +364,15 @@ document.addEventListener("click", (e) => {
     .writeText(JSON.stringify(payload, null, 2))
     .then(() => toast("Copied JSON to clipboard."))
     .catch(() => toast("Clipboard unavailable.", true));
+});
+
+// OAuth callback handler (for window message)
+window.addEventListener("load", () => {
+  const url = new URL(window.location);
+  if (url.pathname === "/auth/google/callback") {
+    const token = url.searchParams.get("accessToken");
+    if (token) {
+      window.opener?.postMessage({ type: "google-auth-token", token }, window.location.origin);
+    }
+  }
 });

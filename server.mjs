@@ -27,8 +27,25 @@ import {
   FigmaError,
 } from "./lib/figma.mjs";
 import { resolveCaller, handleMcpBody, protectedResourceMetadata } from "./lib/mcp.mjs";
+import { listMyDriveFiles, listSharedWithMeFiles, summariseFiles, GoogleDriveError } from "./lib/google-drive.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+
+// Simple in-memory session store for OAuth state and tokens. In production, use Redis/db.
+const sessions = new Map();
+function generateState() {
+  return Math.random().toString(36).slice(2, 15) + Math.random().toString(36).slice(2, 15);
+}
+function setSession(state, data) {
+  sessions.set(state, { ...data, createdAt: Date.now() });
+  setTimeout(() => sessions.delete(state), 3600000); // 1 hour
+}
+function getSession(state) {
+  return sessions.get(state);
+}
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
 
@@ -84,6 +101,16 @@ function handleFigmaError(res, err) {
     });
   }
   log("api_error", { message: err.message });
+  return sendJson(res, 500, { error: err.message || "Internal error" });
+}
+
+function handleGoogleDriveError(res, err) {
+  if (err instanceof GoogleDriveError) {
+    return sendJson(res, err.status >= 400 && err.status < 600 ? err.status : 502, {
+      error: err.message,
+    });
+  }
+  log("google_drive_error", { message: err.message });
   return sendJson(res, 500, { error: err.message || "Internal error" });
 }
 
@@ -143,6 +170,38 @@ const API = {
     const out = await getImages(token, fileKey, ids, { scale: body?.scale || 2 });
     sendJson(res, 200, { images: out.images || {} });
   },
+
+  // Start Google Drive OAuth flow.
+  async "POST /api/google-drive/auth"(req, res) {
+    if (!GOOGLE_CLIENT_ID) return sendJson(res, 400, { error: "Google OAuth not configured." });
+    const state = generateState();
+    setSession(state, { redirectUrl: req.headers.referer || "/" });
+    const params = new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID,
+      redirect_uri: `${BASE_URL}/auth/google/callback`,
+      response_type: "code",
+      scope: "https://www.googleapis.com/auth/drive.readonly",
+      state,
+      access_type: "offline",
+      prompt: "consent",
+    });
+    sendJson(res, 200, { authUrl: `https://accounts.google.com/o/oauth2/v2/auth?${params}` });
+  },
+
+  // List files from Google Drive (My Drive + Shared with me).
+  async "POST /api/google-drive/files"(req, res, body) {
+    const token = (body?.accessToken || "").toString().trim();
+    if (!token) return sendJson(res, 401, { error: "No Google Drive access token. Authenticate first." });
+    try {
+      const [myDrive, shared] = await Promise.all([
+        listMyDriveFiles(token).then(summariseFiles),
+        listSharedWithMeFiles(token).then(summariseFiles),
+      ]);
+      sendJson(res, 200, { myDrive, sharedWithMe: shared });
+    } catch (err) {
+      handleGoogleDriveError(res, err);
+    }
+  },
 };
 
 // ── Server ────────────────────────────────────────────────────────────────────
@@ -194,6 +253,60 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { jsonrpc: "2.0", id: out.id, error: { code: out.code, message: out.message } });
       }
       return sendJson(res, 200, { jsonrpc: "2.0", id: out.id, result: out.result });
+    }
+
+    // ── Google OAuth callback ─────────────────────────────────────────────────────
+    if (urlPath === "/auth/google/callback" && method === "GET") {
+      const url = new URL(`http://localhost${req.url}`);
+      const code = url.searchParams.get("code");
+      const state = url.searchParams.get("state");
+      const error = url.searchParams.get("error");
+
+      let html;
+      if (error) {
+        html = `<h1>Auth failed</h1><p>${esc(error)}</p><p><button onclick="window.close()">Close</button></p>`;
+      } else if (!code || !state) {
+        html = `<h1>Error</h1><p>Missing code or state.</p>`;
+      } else {
+        const session = getSession(state);
+        if (!session) {
+          html = `<h1>Error</h1><p>Invalid or expired state.</p>`;
+        } else {
+          try {
+            const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body: new URLSearchParams({
+                code,
+                client_id: GOOGLE_CLIENT_ID,
+                client_secret: GOOGLE_CLIENT_SECRET,
+                redirect_uri: `${BASE_URL}/auth/google/callback`,
+                grant_type: "authorization_code",
+              }),
+            });
+            const tokenData = await tokenRes.json();
+            if (!tokenRes.ok) {
+              html = `<h1>Token exchange failed</h1><p>${esc(tokenData.error)}</p>`;
+            } else {
+              const accessToken = tokenData.access_token;
+              html = `
+                <!DOCTYPE html>
+                <html><head><title>Auth complete</title></head>
+                <body><p>Authenticating... please wait.</p>
+                <script>
+                  window.opener.postMessage({ type: "google-auth-token", token: "${accessToken}" }, window.location.origin);
+                  window.close();
+                </script>
+                </body></html>
+              `;
+            }
+          } catch (err) {
+            log("oauth_error", { message: err.message });
+            html = `<h1>Error</h1><p>Token exchange failed.</p>`;
+          }
+        }
+      }
+      return send(res, 200, { "Content-Type": "text/html; charset=utf-8" }, html);
     }
 
     // ── JSON API ───────────────────────────────────────────────────────────────

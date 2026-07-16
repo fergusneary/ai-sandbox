@@ -36,10 +36,10 @@
         </p>
       </section>
 
-      <!-- Connection card -->
-      <section class="card connect" aria-labelledby="connect-h">
+      <!-- Connection card — Figma tab only -->
+      <section id="figma-connect-card" class="card connect" aria-labelledby="connect-h">
         <div class="card__head">
-          <h2 id="connect-h">Connect</h2>
+          <h2 id="connect-h">Connect to Figma</h2>
           <span id="conn-status" class="pill pill--idle">Not connected</span>
         </div>
 
@@ -78,8 +78,14 @@
         </form>
       </section>
 
-      <!-- Result area -->
-      <section id="results" class="results" hidden>
+      <!-- Top-level tabs: Figma vs Google Drive -->
+      <div id="main-tabs" class="main-tabs">
+        <button class="main-tab is-active" data-main-tab="figma">🎨 Figma</button>
+        <button class="main-tab" data-main-tab="google-drive">📁 Google Drive</button>
+      </div>
+
+      <!-- Result area — Figma -->
+      <section id="figma-section" class="results" hidden>
         <!-- Overview -->
         <article class="card overview">
           <div class="card__head">
@@ -110,6 +116,34 @@
             <div class="panel" data-panel="components" id="panel-components"></div>
           </div>
         </article>
+      </section>
+
+      <!-- Result area — Google Drive -->
+      <section id="google-drive-section" class="results" hidden>
+        <article class="card connect" aria-labelledby="google-drive-h">
+          <div class="card__head">
+            <h2 id="google-drive-h">Connect to Google Drive</h2>
+            <span id="gd-status" class="pill pill--idle">Not connected</span>
+          </div>
+          <button id="google-connect-btn" type="button" class="btn btn--primary">
+            <span class="btn__label">Sign in with Google</span>
+          </button>
+        </article>
+
+        <!-- File lists (shown after auth) -->
+        <div id="google-files-display" hidden>
+          <!-- My Drive -->
+          <article class="card">
+            <h2 class="card__head" style="margin-bottom: 16px;">My Drive</h2>
+            <div id="my-drive-list"></div>
+          </article>
+
+          <!-- Shared with me -->
+          <article class="card">
+            <h2 class="card__head" style="margin-bottom: 16px;">Shared with me</h2>
+            <div id="shared-with-me-list"></div>
+          </article>
+        </div>
       </section>
 
       <!-- Empty / error state -->

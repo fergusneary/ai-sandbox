@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Figma Integration · Checkout</title>
+    <meta
+      name="description"
+      content="Pull, preview and extract styles, components and metadata from any Figma file."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="aurora" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true"></span>
+        <div class="brand__text">
+          <strong>Figma Integration</strong>
+          <span>Checkout · Design Data Extractor</span>
+        </div>
+      </div>
+      <a class="ghost-link" href="https://www.figma.com/developers/api" target="_blank" rel="noreferrer">
+        Figma API docs ↗
+      </a>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <h1>Pull design data from <span class="grad">any Figma file</span></h1>
+        <p>
+          Connect with a Figma access token and file key to preview the document and extract its
+          styles, components and metadata — instantly, and without leaving your browser.
+        </p>
+      </section>
+
+      <!-- Connection card -->
+      <section class="card connect" aria-labelledby="connect-h">
+        <div class="card__head">
+          <h2 id="connect-h">Connect</h2>
+          <span id="conn-status" class="pill pill--idle">Not connected</span>
+        </div>
+
+        <form id="connect-form" class="grid" autocomplete="off">
+          <label class="field">
+            <span class="field__label">Figma access token</span>
+            <div class="field__input">
+              <input
+                id="token"
+                type="password"
+                placeholder="figd_… or an OAuth bearer token"
+                spellcheck="false"
+                required
+              />
+              <button type="button" class="reveal" data-target="token" aria-label="Show token">👁</button>
+            </div>
+            <small class="hint">Personal access tokens are created in Figma → Settings → Security.</small>
+          </label>
+
+          <label class="field">
+            <span class="field__label">File key</span>
+            <div class="field__input">
+              <input id="fileKey" type="text" placeholder="e.g. hK3l9F… (from the file URL)" spellcheck="false" required />
+            </div>
+            <small class="hint">
+              From <code>figma.com/file/<b>FILE_KEY</b>/…</code> — paste the URL and we’ll extract it.
+            </small>
+          </label>
+
+          <div class="actions">
+            <button id="fetch-btn" type="submit" class="btn btn--primary">
+              <span class="btn__label">Pull design data</span>
+            </button>
+            <button id="validate-btn" type="button" class="btn btn--ghost">Validate token</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Result area -->
+      <section id="results" class="results" hidden>
+        <!-- Overview -->
+        <article class="card overview">
+          <div class="card__head">
+            <h2>Overview</h2>
+            <div class="tools">
+              <button class="chip" data-copy="overview">Copy JSON</button>
+            </div>
+          </div>
+          <div class="overview__body">
+            <div class="thumb" id="thumb"><div class="thumb__ph">No preview</div></div>
+            <dl class="meta" id="meta"></dl>
+          </div>
+        </article>
+
+        <!-- Stat tiles -->
+        <div class="stats" id="stats"></div>
+
+        <!-- Tabs -->
+        <article class="card tabs-card">
+          <div class="tabs" role="tablist">
+            <button class="tab is-active" role="tab" data-tab="pages">Pages</button>
+            <button class="tab" role="tab" data-tab="styles">Styles</button>
+            <button class="tab" role="tab" data-tab="components">Components</button>
+          </div>
+          <div class="tab-panels">
+            <div class="panel is-active" data-panel="pages" id="panel-pages"></div>
+            <div class="panel" data-panel="styles" id="panel-styles"></div>
+            <div class="panel" data-panel="components" id="panel-components"></div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Empty / error state -->
+      <section id="placeholder" class="placeholder">
+        <div class="placeholder__glyph">◇</div>
+        <p>Enter a token and file key, then pull the design data to see the results here.</p>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <footer class="foot">
+      <span>Runs on the CKO AI Sandbox · port 3000</span>
+      <span>Tokens are used only to proxy your request and are never stored.</span>
+    </footer>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

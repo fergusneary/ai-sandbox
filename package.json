@@ -1,0 +1,17 @@
+{
+  "name": "figma-integration",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Figma Integration web app for the CKO AI Sandbox — pull, preview and extract styles, components and metadata from Figma. Also exposes an MCP endpoint for Claude Code.",
+  "main": "server.mjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.0.11"
+  }
+}
